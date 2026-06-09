@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -92,9 +93,12 @@ def get_demo_data() -> pd.DataFrame:
     return load_demo_posts()
 
 
-def load_posts(source: str, query: str, max_results: int, subreddit: str, use_demo: bool) -> tuple[pd.DataFrame, str]:
+def load_posts(source: str, query: str, max_results: int, subreddit: str, use_demo: bool, request_delay: float) -> tuple[pd.DataFrame, str]:
     if use_demo:
         return get_demo_data(), "Demo intelligence feed"
+
+    if request_delay > 0:
+        time.sleep(request_delay)
 
     if source == "GDELT Live News":
         try:
@@ -184,28 +188,33 @@ def main() -> None:
             subreddit = ""
             max_results = st.slider("Live HN posts to collect", min_value=10, max_value=100, value=50, step=10)
             use_demo = st.toggle("Force demo mode", value=False)
+            request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=0.0, step=0.5)
             st.caption("Most reliable no-key live source: current Hacker News stories/comments via Algolia API.")
         elif source == "GDELT Live News":
             query = st.text_area("GDELT news query", DEFAULT_GDELT_QUERY, height=95)
             subreddit = ""
             max_results = st.slider("Live articles to collect", min_value=10, max_value=250, value=75, step=5)
             use_demo = st.toggle("Force demo mode", value=False)
+            request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=15.0, value=5.0, step=0.5)
             st.caption("Recommended for presentation: real live global news, free, no key, no approval.")
+            st.caption("GDELT asks users to limit requests to one every 5 seconds. Keep this at 5 seconds or higher for safe use.")
         elif source == "Reddit API":
             query = st.text_area("Reddit search query", DEFAULT_REDDIT_QUERY, height=95)
             subreddit = st.text_input("Subreddit", value="all", help="Use `all` for site-wide search or a subreddit name like news.")
             max_results = st.slider("Reddit posts to collect", min_value=10, max_value=100, value=50, step=10)
             use_demo = st.toggle("Force demo mode", value=False)
+            request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=1.0, step=0.5)
             st.caption("Reddit mode supports free Reddit app credentials in `.env`; without them it tries public JSON and falls back to demo if blocked.")
         else:
             query = st.text_area("X recent-search query", DEFAULT_QUERY, height=105)
             subreddit = ""
             max_results = st.slider("X posts to collect", min_value=10, max_value=100, value=40, step=10)
             use_demo = st.toggle("Force demo mode", value=not bool(os.getenv("X_BEARER_TOKEN", "").strip()))
+            request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=1.0, step=0.5)
             st.caption("For X live data, create `.env` with `X_BEARER_TOKEN=...` and restart Streamlit.")
 
     detector = get_detector()
-    raw_posts, source_label = load_posts(source, query, max_results, subreddit, use_demo)
+    raw_posts, source_label = load_posts(source, query, max_results, subreddit, use_demo, request_delay)
     posts = score_posts(raw_posts, detector)
     accounts = score_accounts(posts)
     graph = build_propagation_graph(posts, accounts)

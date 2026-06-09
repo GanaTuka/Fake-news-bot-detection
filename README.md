@@ -34,6 +34,8 @@ fake news
 
 For a presentation, say: "The live dataset is collected from Hacker News Algolia Search in real time. GDELT, Reddit, and X integrations are also supported."
 
+The dashboard includes an `API request delay seconds` control. GDELT asks users to limit requests to one every 5 seconds, so the GDELT source defaults to a 5-second delay before each request.
+
 ## Alternative Live Dataset Option: GDELT
 
 GDELT is the default source because it is real, live, free, and does not require registration. It searches current global news coverage and returns live article data.
