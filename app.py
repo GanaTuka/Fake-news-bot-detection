@@ -16,11 +16,17 @@ from src.analysis import (
 )
 from src.demo_data import load_demo_posts
 from src.fake_news_model import FakeNewsDetector
+from src.gdelt_api import GdeltApiClient, GdeltApiError
+from src.hn_api import HackerNewsApiClient, HackerNewsApiError
+from src.reddit_api import RedditApiClient, RedditApiError
 from src.x_api import XApiClient, XApiError
 
 
 ROOT = Path(__file__).parent
 DEFAULT_QUERY = '(misinformation OR "fake news" OR propaganda OR hoax) lang:en -is:retweet'
+DEFAULT_REDDIT_QUERY = 'misinformation OR "fake news" OR propaganda OR hoax'
+DEFAULT_GDELT_QUERY = 'misinformation OR "fake news" OR propaganda OR hoax OR disinformation'
+DEFAULT_HN_QUERY = 'fake news'
 
 
 st.set_page_config(
@@ -86,9 +92,39 @@ def get_demo_data() -> pd.DataFrame:
     return load_demo_posts()
 
 
-def load_posts(query: str, max_results: int, use_demo: bool) -> tuple[pd.DataFrame, str]:
+def load_posts(source: str, query: str, max_results: int, subreddit: str, use_demo: bool) -> tuple[pd.DataFrame, str]:
     if use_demo:
         return get_demo_data(), "Demo intelligence feed"
+
+    if source == "GDELT Live News":
+        try:
+            client = GdeltApiClient()
+            posts = client.search(query=query, limit=max_results)
+            if posts.empty:
+                return get_demo_data(), "GDELT returned no articles; showing demo feed"
+            return posts, "Live GDELT global news feed, no API key required"
+        except GdeltApiError as exc:
+            return get_demo_data(), f"Demo mode: GDELT API error: {exc}"
+
+    if source == "Hacker News Live":
+        try:
+            client = HackerNewsApiClient()
+            posts = client.search(query=query, limit=max_results)
+            if posts.empty:
+                return get_demo_data(), "Hacker News returned no posts; showing demo feed"
+            return posts, "Live Hacker News Algolia feed, no API key required"
+        except HackerNewsApiError as exc:
+            return get_demo_data(), f"Demo mode: Hacker News API error: {exc}"
+
+    if source == "Reddit API":
+        try:
+            client = RedditApiClient()
+            posts = client.search(query=query, subreddit=subreddit, limit=max_results)
+            if posts.empty:
+                return get_demo_data(), "Reddit API returned no posts; showing demo feed"
+            return posts, f"Live Reddit API feed from r/{subreddit or 'all'}"
+        except RedditApiError as exc:
+            return get_demo_data(), f"Demo mode: Reddit API error: {exc}"
 
     token = os.getenv("X_BEARER_TOKEN", "").strip()
     if not token:
@@ -142,13 +178,34 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Investigation Controls")
-        query = st.text_area("X recent-search query", DEFAULT_QUERY, height=105)
-        max_results = st.slider("Live posts to collect", min_value=10, max_value=100, value=40, step=10)
-        use_demo = st.toggle("Force demo mode", value=not bool(os.getenv("X_BEARER_TOKEN", "").strip()))
-        st.caption("For live data, create `.env` with `X_BEARER_TOKEN=...` and restart Streamlit.")
+        source = st.selectbox("Live data source", ["Hacker News Live", "GDELT Live News", "Reddit API", "X API"], index=0)
+        if source == "Hacker News Live":
+            query = st.text_area("Hacker News search query", DEFAULT_HN_QUERY, height=90)
+            subreddit = ""
+            max_results = st.slider("Live HN posts to collect", min_value=10, max_value=100, value=50, step=10)
+            use_demo = st.toggle("Force demo mode", value=False)
+            st.caption("Most reliable no-key live source: current Hacker News stories/comments via Algolia API.")
+        elif source == "GDELT Live News":
+            query = st.text_area("GDELT news query", DEFAULT_GDELT_QUERY, height=95)
+            subreddit = ""
+            max_results = st.slider("Live articles to collect", min_value=10, max_value=250, value=75, step=5)
+            use_demo = st.toggle("Force demo mode", value=False)
+            st.caption("Recommended for presentation: real live global news, free, no key, no approval.")
+        elif source == "Reddit API":
+            query = st.text_area("Reddit search query", DEFAULT_REDDIT_QUERY, height=95)
+            subreddit = st.text_input("Subreddit", value="all", help="Use `all` for site-wide search or a subreddit name like news.")
+            max_results = st.slider("Reddit posts to collect", min_value=10, max_value=100, value=50, step=10)
+            use_demo = st.toggle("Force demo mode", value=False)
+            st.caption("Reddit mode supports free Reddit app credentials in `.env`; without them it tries public JSON and falls back to demo if blocked.")
+        else:
+            query = st.text_area("X recent-search query", DEFAULT_QUERY, height=105)
+            subreddit = ""
+            max_results = st.slider("X posts to collect", min_value=10, max_value=100, value=40, step=10)
+            use_demo = st.toggle("Force demo mode", value=not bool(os.getenv("X_BEARER_TOKEN", "").strip()))
+            st.caption("For X live data, create `.env` with `X_BEARER_TOKEN=...` and restart Streamlit.")
 
     detector = get_detector()
-    raw_posts, source_label = load_posts(query, max_results, use_demo)
+    raw_posts, source_label = load_posts(source, query, max_results, subreddit, use_demo)
     posts = score_posts(raw_posts, detector)
     accounts = score_accounts(posts)
     graph = build_propagation_graph(posts, accounts)
@@ -236,6 +293,9 @@ def main() -> None:
         )
         st.code("streamlit run app.py", language="bash")
         st.write("Live mode requires an X Developer bearer token in `.env` as `X_BEARER_TOKEN=...`.")
+        st.write("Reddit mode supports official free Reddit app credentials: `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, and `REDDIT_USER_AGENT`.")
+        st.write("GDELT mode is the easiest real live dataset source because it is public and requires no API key.")
+        st.write("Hacker News mode is another no-key live source and is the default because it is usually not approval-gated.")
 
 
 if __name__ == "__main__":

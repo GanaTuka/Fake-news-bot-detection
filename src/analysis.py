@@ -31,13 +31,15 @@ def _to_utc(value: object) -> pd.Timestamp:
 
 def score_posts(posts: pd.DataFrame, detector) -> pd.DataFrame:
     df = posts.copy()
+    if "text" not in df:
+        df["text"] = ""
     required_numeric = ["retweet_count", "reply_count", "like_count", "quote_count", "followers_count", "following_count", "tweet_count"]
     for column in required_numeric:
         if column not in df:
             df[column] = 0
         df[column] = pd.to_numeric(df[column], errors="coerce").fillna(0)
 
-    df["text"] = df.get("text", "").fillna("").astype(str)
+    df["text"] = df["text"].fillna("").astype(str)
     df["fake_news_risk"] = detector.risk_scores(df["text"])
     df["propaganda_terms"] = df["text"].str.lower().apply(
         lambda text: ", ".join(term for term in PROPAGANDA_TERMS if term in text) or "none"
