@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import html
+import re
 from urllib.parse import urlparse
 
 import pandas as pd
@@ -80,12 +82,5 @@ class HackerNewsApiClient:
 
 
 def _strip_html(value: str) -> str:
-    return (
-        value.replace("<p>", " ")
-        .replace("</p>", " ")
-        .replace("<i>", " ")
-        .replace("</i>", " ")
-        .replace("&quot;", '"')
-        .replace("&#x27;", "'")
-        .replace("&amp;", "&")
-    )
+    without_tags = re.sub(r"<[^>]+>", " ", value)
+    return " ".join(html.unescape(without_tags).split())

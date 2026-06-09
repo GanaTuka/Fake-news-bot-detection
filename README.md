@@ -9,7 +9,7 @@ An investigation dashboard that collects live articles/posts from Hacker News, G
 - Live Reddit search using free Reddit app credentials, with public JSON fallback
 - Optional live X recent-search collection with `X_BEARER_TOKEN`
 - Demo mode when no API key is available, so the project still works immediately
-- TF-IDF + Logistic Regression fake-news risk model trained from `data/fake_news.csv`
+- Calibrated Linear SVM + TF-IDF fake-news model trained from the LIAR benchmark dataset plus local examples
 - Propaganda keyword signals such as `hidden`, `leaked`, `mainstream media`, and `before deleted`
 - Bot-risk scoring using posting rate, account age, follower/following ratio, duplicates, and engagement
 - Network graph of amplification relationships
@@ -118,6 +118,7 @@ Restart Streamlit, choose `X API`, and turn off `Force demo mode` in the sidebar
 - `src/analysis.py` - post, account, campaign, and graph scoring
 - `src/demo_data.py` - polished demo investigation feed
 - `data/fake_news.csv` - training data
+- `data/liar/*.tsv` - benchmark fake-news training/validation/test data
 
 ## Important Note
 

@@ -22,6 +22,10 @@ PROPAGANDA_TERMS = [
     "conspiracy",
 ]
 
+SENSATIONAL_TERMS = ["shocking", "secret", "leaked", "exposed", "truth", "cover up", "wake up", "they don't want"]
+UNCERTAIN_SOURCE_TERMS = ["anonymous", "insider", "rumor", "unconfirmed", "people say", "sources claim"]
+CONSPIRACY_TERMS = ["hidden", "agenda", "deep state", "mainstream media", "censored", "before deleted"]
+
 
 def _to_utc(value: object) -> pd.Timestamp:
     if pd.isna(value):
@@ -41,13 +45,47 @@ def score_posts(posts: pd.DataFrame, detector) -> pd.DataFrame:
 
     df["text"] = df["text"].fillna("").astype(str)
     df["fake_news_risk"] = detector.risk_scores(df["text"])
+    df["model_terms"] = df["text"].apply(lambda text: ", ".join(detector.top_model_terms(text)) or "none")
     df["propaganda_terms"] = df["text"].str.lower().apply(
         lambda text: ", ".join(term for term in PROPAGANDA_TERMS if term in text) or "none"
     )
     df["propaganda_score"] = df["propaganda_terms"].apply(lambda terms: 0 if terms == "none" else min(25, 8 * len(terms.split(", "))))
     df["engagement"] = df["retweet_count"] + df["reply_count"] + df["like_count"] + df["quote_count"]
     df["fake_news_risk"] = (df["fake_news_risk"] + df["propaganda_score"]).clip(0, 100).round(1)
+    df["review_priority"] = df["fake_news_risk"].apply(_review_priority)
+    df["risk_reasons"] = df.apply(_risk_reasons, axis=1)
     return df
+
+
+def _review_priority(score: float) -> str:
+    if score >= 70:
+        return "Likely fake / urgent review"
+    if score >= 50:
+        return "Suspicious / verify"
+    if score >= 35:
+        return "Watchlist"
+    return "Low risk"
+
+
+def _risk_reasons(row: pd.Series) -> str:
+    text = str(row.get("text", "")).lower()
+    reasons = []
+    if row.get("model_terms") and row.get("model_terms") != "none":
+        reasons.append(f"ML terms: {row['model_terms']}")
+    matched_sensational = [term for term in SENSATIONAL_TERMS if term in text]
+    if matched_sensational:
+        reasons.append("sensational language: " + ", ".join(matched_sensational[:3]))
+    matched_uncertain = [term for term in UNCERTAIN_SOURCE_TERMS if term in text]
+    if matched_uncertain:
+        reasons.append("weak/uncertain sourcing: " + ", ".join(matched_uncertain[:3]))
+    matched_conspiracy = [term for term in CONSPIRACY_TERMS if term in text]
+    if matched_conspiracy:
+        reasons.append("conspiracy framing: " + ", ".join(matched_conspiracy[:3]))
+    if float(row.get("engagement", 0)) >= 100:
+        reasons.append("high amplification/engagement")
+    if not reasons:
+        reasons.append("low-risk wording; no strong propaganda cue")
+    return " | ".join(reasons)
 
 
 def score_accounts(posts: pd.DataFrame) -> pd.DataFrame:

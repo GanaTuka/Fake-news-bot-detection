@@ -213,6 +213,11 @@ def main() -> None:
     campaign = compute_campaign_risk(posts, accounts, network_summary)
 
     st.info(source_label)
+    st.caption(
+        f"ML model trained on {detector.metrics.get('training_rows', 0):,} benchmark/local statements "
+        f"| training accuracy {detector.metrics.get('accuracy', 0):.3f} "
+        f"| F1 {detector.metrics.get('f1', 0):.3f}"
+    )
 
     metric_cols = st.columns(4)
     metric_cols[0].metric("Posts Analyzed", f"{len(posts):,}")
@@ -252,11 +257,15 @@ def main() -> None:
 
     with tab_posts:
         st.subheader("Highest Risk Posts")
+        st.warning("High risk does not mean automatically false. It means the text matches fake-news and propaganda patterns strongly enough for human review.")
         columns = [
             "created_at",
             "author_username",
             "text",
             "fake_news_risk",
+            "review_priority",
+            "risk_reasons",
+            "model_terms",
             "propaganda_terms",
             "engagement",
             "url",
