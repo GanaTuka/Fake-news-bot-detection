@@ -286,7 +286,8 @@ def main() -> None:
 
     with tab_network:
         st.subheader("Propagation Graph")
-        st.pyplot(network_summary["figure"], clear_figure=True)
+        st.caption("Zoom with mouse wheel or toolbar, pan by dragging, and hover nodes for risk details. Green is normal, yellow is watchlist, red is suspicious/high risk.")
+        st.plotly_chart(network_summary["figure"], use_container_width=True, config={"scrollZoom": True, "displaylogo": False})
         st.write(
             f"Network density: `{network_summary['density']:.3f}` | "
             f"Largest component: `{network_summary['largest_component']}` nodes | "

@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from math import log10
 
-import matplotlib.pyplot as plt
 import networkx as nx
 import pandas as pd
+import plotly.graph_objects as go
 
 
 PROPAGANDA_TERMS = [
@@ -137,32 +137,34 @@ def build_propagation_graph(posts: pd.DataFrame, accounts: pd.DataFrame) -> nx.D
     graph = nx.DiGraph()
     risk_lookup = accounts.set_index("author_id")["bot_risk"].to_dict() if not accounts.empty else {}
     name_lookup = accounts.set_index("author_id")["author_username"].to_dict() if not accounts.empty else {}
+    fake_lookup = accounts.set_index("author_id")["avg_fake_news_risk"].to_dict() if not accounts.empty else {}
+    posts_seen_lookup = accounts.set_index("author_id")["posts_seen"].to_dict() if not accounts.empty else {}
 
     for _, post in posts.iterrows():
         source = str(post["author_id"])
-        graph.add_node(source, label=post.get("author_username", source), bot_risk=risk_lookup.get(source, 0))
+        graph.add_node(
+            source,
+            label=post.get("author_username", source),
+            bot_risk=risk_lookup.get(source, 0),
+            fake_news_risk=fake_lookup.get(source, float(post.get("fake_news_risk", 0))),
+            posts_seen=posts_seen_lookup.get(source, 1),
+        )
         target = post.get("referenced_author_id")
         if pd.notna(target) and target:
             target = str(target)
-            graph.add_node(target, label=name_lookup.get(target, target), bot_risk=risk_lookup.get(target, 0))
+            graph.add_node(
+                target,
+                label=name_lookup.get(target, target),
+                bot_risk=risk_lookup.get(target, 0),
+                fake_news_risk=fake_lookup.get(target, 0),
+                posts_seen=posts_seen_lookup.get(target, 0),
+            )
             graph.add_edge(source, target, weight=max(float(post.get("engagement", 1)), 1))
     return graph
 
 
 def summarize_network(graph: nx.DiGraph) -> dict:
-    figure, axis = plt.subplots(figsize=(11, 7), facecolor="#0f172a")
-    axis.set_facecolor("#0f172a")
-    axis.axis("off")
-
-    if graph.number_of_nodes() > 0:
-        pos = nx.spring_layout(graph, seed=7, k=0.8)
-        risks = [graph.nodes[node].get("bot_risk", 0) for node in graph.nodes]
-        colors = ["#fb7185" if risk >= 70 else "#facc15" if risk >= 45 else "#38bdf8" for risk in risks]
-        sizes = [520 + (risk * 7) for risk in risks]
-        labels = {node: graph.nodes[node].get("label", node) for node in graph.nodes}
-        nx.draw_networkx_edges(graph, pos, ax=axis, edge_color="#64748b", alpha=0.65, arrows=True, arrowsize=16)
-        nx.draw_networkx_nodes(graph, pos, ax=axis, node_color=colors, node_size=sizes, linewidths=1.2, edgecolors="#e2e8f0")
-        nx.draw_networkx_labels(graph, pos, labels=labels, ax=axis, font_size=8, font_color="#e2e8f0")
+    figure = _build_interactive_network_figure(graph)
 
     undirected = graph.to_undirected()
     components = list(nx.connected_components(undirected)) if graph.number_of_nodes() else []
@@ -172,6 +174,103 @@ def summarize_network(graph: nx.DiGraph) -> dict:
         "largest_component": max((len(component) for component in components), default=0),
         "edges": graph.number_of_edges(),
     }
+
+
+def _build_interactive_network_figure(graph: nx.DiGraph) -> go.Figure:
+    if graph.number_of_nodes() == 0:
+        return go.Figure()
+
+    pos = nx.spring_layout(graph, seed=7, k=1.3, iterations=120)
+    edge_x = []
+    edge_y = []
+    for source, target in graph.edges():
+        x0, y0 = pos[source]
+        x1, y1 = pos[target]
+        edge_x.extend([x0, x1, None])
+        edge_y.extend([y0, y1, None])
+
+    edge_trace = go.Scatter(
+        x=edge_x,
+        y=edge_y,
+        line={"width": 1.2, "color": "rgba(148, 163, 184, 0.42)"},
+        hoverinfo="none",
+        mode="lines",
+        name="amplification link",
+    )
+
+    node_x = []
+    node_y = []
+    colors = []
+    sizes = []
+    labels = []
+    hover = []
+    text_positions = []
+    for node, attrs in graph.nodes(data=True):
+        x, y = pos[node]
+        fake_risk = float(attrs.get("fake_news_risk", 0) or 0)
+        bot_risk = float(attrs.get("bot_risk", 0) or 0)
+        combined_risk = max(fake_risk, bot_risk)
+        label = str(attrs.get("label", node))
+        node_x.append(x)
+        node_y.append(y)
+        colors.append(combined_risk)
+        sizes.append(18 + min(combined_risk, 100) * 0.32 + min(graph.degree(node), 12) * 1.5)
+        labels.append(_short_label(label))
+        text_positions.append("top center")
+        hover.append(
+            f"<b>{label}</b><br>"
+            f"Fake-news risk: {fake_risk:.1f}/100<br>"
+            f"Bot/amplifier risk: {bot_risk:.1f}/100<br>"
+            f"Connections: {graph.degree(node)}<br>"
+            f"Posts seen: {attrs.get('posts_seen', 0)}"
+        )
+
+    node_trace = go.Scatter(
+        x=node_x,
+        y=node_y,
+        mode="markers+text",
+        text=labels,
+        textposition=text_positions,
+        hovertext=hover,
+        hoverinfo="text",
+        marker={
+            "showscale": True,
+            "colorscale": [[0, "#22c55e"], [0.5, "#facc15"], [1, "#ef4444"]],
+            "reversescale": False,
+            "color": colors,
+            "cmin": 0,
+            "cmax": 100,
+            "size": sizes,
+            "line": {"width": 1.4, "color": "#e2e8f0"},
+            "colorbar": {
+                "title": "Risk",
+                "tickmode": "array",
+                "tickvals": [0, 35, 50, 70, 100],
+                "ticktext": ["Normal", "Watch", "Suspicious", "High", "Severe"],
+            },
+        },
+        textfont={"size": 10, "color": "#e5eefb"},
+        name="accounts/sources",
+    )
+
+    figure = go.Figure(data=[edge_trace, node_trace])
+    figure.update_layout(
+        height=760,
+        margin={"l": 10, "r": 10, "t": 35, "b": 10},
+        paper_bgcolor="rgba(15, 23, 42, 0)",
+        plot_bgcolor="rgba(15, 23, 42, 0.88)",
+        showlegend=False,
+        title={"text": "Interactive Propagation Network: green normal -> red suspicious", "font": {"color": "#e5eefb"}},
+        xaxis={"showgrid": False, "zeroline": False, "showticklabels": False, "fixedrange": False},
+        yaxis={"showgrid": False, "zeroline": False, "showticklabels": False, "fixedrange": False},
+        hovermode="closest",
+        dragmode="pan",
+    )
+    return figure
+
+
+def _short_label(label: str) -> str:
+    return label if len(label) <= 18 else f"{label[:15]}..."
 
 
 def compute_campaign_risk(posts: pd.DataFrame, accounts: pd.DataFrame, network_summary: dict) -> dict:
