@@ -1,10 +1,11 @@
 # Fake News, Propaganda & Bot Network Detection
 
-An investigation dashboard that collects live articles/posts from Hacker News, GDELT, Reddit, or X APIs, scores misinformation risk, detects bot-like amplification, and visualizes propagation networks.
+An investigation dashboard that collects live articles/posts from Hacker News, Wikipedia, GDELT, Reddit, or X APIs, scores misinformation risk, detects bot-like amplification, and visualizes propagation networks.
 
 ## What It Shows
 
 - Live Hacker News Algolia search with no API key or approval
+- Live Wikipedia MediaWiki search with no API key or approval
 - Live GDELT global news search with no API key or approval
 - Live Reddit search using free Reddit app credentials, with public JSON fallback
 - Optional live X recent-search collection with `X_BEARER_TOKEN`
@@ -35,6 +36,8 @@ fake news
 For a presentation, say: "The live dataset is collected from Hacker News Algolia Search in real time. GDELT, Reddit, and X integrations are also supported."
 
 The dashboard includes an `API request delay seconds` control. GDELT asks users to limit requests to one every 5 seconds, so the GDELT source defaults to a 5-second delay before each request.
+
+The app does not fetch automatically when you change source/query settings. Change the controls first, then press `Start Fetch`. Use `Stop/Clear` to return to the demo feed.
 
 ## Alternative Live Dataset Option: GDELT
 
@@ -113,6 +116,7 @@ Restart Streamlit, choose `X API`, and turn off `Force demo mode` in the sidebar
 
 - `app.py` - Streamlit dashboard
 - `src/hn_api.py` - live no-key Hacker News client
+- `src/wikipedia_api.py` - live no-key Wikipedia client
 - `src/gdelt_api.py` - live no-key GDELT global news client
 - `src/reddit_api.py` - live Reddit search client
 - `src/x_api.py` - optional real X API recent-search client

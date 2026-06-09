@@ -20,6 +20,7 @@ from src.fake_news_model import FakeNewsDetector
 from src.gdelt_api import GdeltApiClient, GdeltApiError
 from src.hn_api import HackerNewsApiClient, HackerNewsApiError
 from src.reddit_api import RedditApiClient, RedditApiError
+from src.wikipedia_api import WikipediaApiClient, WikipediaApiError
 from src.x_api import XApiClient, XApiError
 
 
@@ -28,6 +29,7 @@ DEFAULT_QUERY = '(misinformation OR "fake news" OR propaganda OR hoax) lang:en -
 DEFAULT_REDDIT_QUERY = 'misinformation OR "fake news" OR propaganda OR hoax'
 DEFAULT_GDELT_QUERY = 'misinformation OR "fake news" OR propaganda OR hoax OR disinformation'
 DEFAULT_HN_QUERY = 'fake news'
+DEFAULT_WIKIPEDIA_QUERY = 'fake news misinformation propaganda'
 
 
 st.set_page_config(
@@ -120,6 +122,16 @@ def load_posts(source: str, query: str, max_results: int, subreddit: str, use_de
         except HackerNewsApiError as exc:
             return get_demo_data(), f"Demo mode: Hacker News API error: {exc}"
 
+    if source == "Wikipedia Live":
+        try:
+            client = WikipediaApiClient()
+            posts = client.search(query=query, limit=max_results)
+            if posts.empty:
+                return get_demo_data(), "Wikipedia returned no pages; showing demo feed"
+            return posts, "Live Wikipedia MediaWiki API feed, no API key required"
+        except WikipediaApiError as exc:
+            return get_demo_data(), f"Demo mode: Wikipedia API error: {exc}"
+
     if source == "Reddit API":
         try:
             client = RedditApiClient()
@@ -182,7 +194,7 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Investigation Controls")
-        source = st.selectbox("Live data source", ["Hacker News Live", "GDELT Live News", "Reddit API", "X API"], index=0)
+        source = st.selectbox("Live data source", ["Hacker News Live", "Wikipedia Live", "GDELT Live News", "Reddit API", "X API"], index=0)
         if source == "Hacker News Live":
             query = st.text_area("Hacker News search query", DEFAULT_HN_QUERY, height=90)
             subreddit = ""
@@ -190,6 +202,13 @@ def main() -> None:
             use_demo = st.toggle("Force demo mode", value=False)
             request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=0.0, step=0.5)
             st.caption("Most reliable no-key live source: current Hacker News stories/comments via Algolia API.")
+        elif source == "Wikipedia Live":
+            query = st.text_area("Wikipedia search query", DEFAULT_WIKIPEDIA_QUERY, height=90)
+            subreddit = ""
+            max_results = st.slider("Wikipedia pages to collect", min_value=10, max_value=50, value=25, step=5)
+            use_demo = st.toggle("Force demo mode", value=False)
+            request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=0.5, step=0.5)
+            st.caption("No-key live source: Wikipedia pages through the MediaWiki API.")
         elif source == "GDELT Live News":
             query = st.text_area("GDELT news query", DEFAULT_GDELT_QUERY, height=95)
             subreddit = ""
@@ -213,8 +232,27 @@ def main() -> None:
             request_delay = st.slider("API request delay seconds", min_value=0.0, max_value=10.0, value=1.0, step=0.5)
             st.caption("For X live data, create `.env` with `X_BEARER_TOKEN=...` and restart Streamlit.")
 
+        fetch_col, clear_col = st.columns(2)
+        start_fetch = fetch_col.button("Start Fetch", type="primary", use_container_width=True)
+        clear_fetch = clear_col.button("Stop/Clear", use_container_width=True)
+
+    if "raw_posts" not in st.session_state:
+        st.session_state.raw_posts = get_demo_data()
+        st.session_state.source_label = "Demo intelligence feed. Choose a source and press Start Fetch for live data."
+
+    if clear_fetch:
+        st.session_state.raw_posts = get_demo_data()
+        st.session_state.source_label = "Fetch stopped/cleared. Showing demo intelligence feed."
+
+    if start_fetch:
+        with st.spinner(f"Fetching {source} data after {request_delay:.1f}s delay..."):
+            raw_posts, source_label = load_posts(source, query, max_results, subreddit, use_demo, request_delay)
+        st.session_state.raw_posts = raw_posts
+        st.session_state.source_label = source_label
+
     detector = get_detector()
-    raw_posts, source_label = load_posts(source, query, max_results, subreddit, use_demo, request_delay)
+    raw_posts = st.session_state.raw_posts
+    source_label = st.session_state.source_label
     posts = score_posts(raw_posts, detector)
     accounts = score_accounts(posts)
     graph = build_propagation_graph(posts, accounts)
